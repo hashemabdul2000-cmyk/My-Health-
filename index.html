@@ -1,0 +1,726 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="UTF-8"/>
+<meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0"/>
+<meta name="apple-mobile-web-app-capable" content="yes"/>
+<meta name="apple-mobile-web-app-status-bar-style" content="black-translucent"/>
+<meta name="apple-mobile-web-app-title" content="Brugada Guardian"/>
+<meta name="theme-color" content="#04080f"/>
+<title>Brugada Guardian</title>
+<link rel="manifest" href="/manifest.json"/>
+<link href="https://fonts.googleapis.com/css2?family=DM+Sans:wght@300;400;500;600;700;800&family=DM+Mono:wght@400;500&display=swap" rel="stylesheet"/>
+<style>
+  *{box-sizing:border-box;margin:0;padding:0;-webkit-tap-highlight-color:transparent;}
+  body{background:#04080f;color:#f0f6ff;font-family:'DM Sans','Segoe UI',sans-serif;overscroll-behavior:none;}
+  input,textarea,button{font-family:inherit;}
+  button{-webkit-appearance:none;}
+  @keyframes bPulse{0%,100%{opacity:1}50%{opacity:0.35}}
+  @keyframes bSpin{from{transform:rotate(0deg)}to{transform:rotate(360deg)}}
+  @keyframes bScan{0%{top:8%}100%{top:88%}}
+  @keyframes bSlideUp{from{opacity:0;transform:translateY(10px)}to{opacity:1;transform:translateY(0)}}
+  @keyframes bGlow{0%,100%{box-shadow:0 0 8px rgba(239,68,68,0.4)}50%{box-shadow:0 0 20px rgba(239,68,68,0.8)}}
+  .bPulse{animation:bPulse 1.5s ease-in-out infinite}
+  .bSpin{animation:bSpin 1s linear infinite;display:inline-block}
+  .bScan{position:absolute;left:8%;right:8%;height:2px;background:rgba(34,197,94,0.85);animation:bScan 2s ease-in-out infinite alternate;box-shadow:0 0 10px rgba(34,197,94,0.6)}
+  .bSlide{animation:bSlideUp 0.3s ease-out}
+  .bGlow{animation:bGlow 2s ease-in-out infinite}
+  ::-webkit-scrollbar{width:4px}
+  ::-webkit-scrollbar-track{background:transparent}
+  ::-webkit-scrollbar-thumb{background:#1a2e48;border-radius:4px}
+</style>
+</head>
+<body>
+<div id="root"></div>
+<script src="https://cdnjs.cloudflare.com/ajax/libs/react/18.2.0/umd/react.production.min.js"></script>
+<script src="https://cdnjs.cloudflare.com/ajax/libs/react-dom/18.2.0/umd/react-dom.production.min.js"></script>
+<script src="https://cdnjs.cloudflare.com/ajax/libs/babel-standalone/7.23.2/babel.min.js"></script>
+<script type="text/babel" data-presets="react">
+
+const {useState, useEffect, useRef, useCallback, Component} = React;
+
+// Storage helpers using localStorage
+const store = {
+  get: (k) => { try { const v=localStorage.getItem(k); return v?JSON.parse(v):null; } catch(e){return null;} },
+  set: (k,v) => { try { localStorage.setItem(k,JSON.stringify(v)); } catch(e){} },
+};
+
+// DRUG DATABASE v2.1 — BrugadaDrugs.org (Univ. Amsterdam, Nov 2024)
+// Reference: Postema PG et al. Heart Rhythm 2009;6(9):1335-1341 (PMID 19716089)
+const RED = [
+  {id:"r01",name:"Ajmaline",        synonyms:["Gilurytmal"],                                        class:"Antiarrhythmic"},
+  {id:"r02",name:"Flecainide",      synonyms:["Tambocor"],                                          class:"Antiarrhythmic"},
+  {id:"r03",name:"Pilsicainide",    synonyms:["Sunrhythm"],                                         class:"Antiarrhythmic"},
+  {id:"r04",name:"Procainamide",    synonyms:["Pronestyl","Procanbid"],                             class:"Antiarrhythmic"},
+  {id:"r05",name:"Propafenone",     synonyms:["Rythmol","Arythmol"],                                class:"Antiarrhythmic"},
+  {id:"r06",name:"Amitriptyline",   synonyms:["Elavil","Endep","Tryptanol"],                        class:"Antidepressant"},
+  {id:"r07",name:"Clomipramine",    synonyms:["Anafranil"],                                         class:"Antidepressant"},
+  {id:"r08",name:"Desipramine",     synonyms:["Norpramin","Pertofran"],                             class:"Antidepressant"},
+  {id:"r09",name:"Lithium",         synonyms:["Lithobid","Eskalith","Quilonum"],                    class:"Mood Stabiliser"},
+  {id:"r10",name:"Loxapine",        synonyms:["Loxitane","Cloxazepine"],                            class:"Antipsychotic"},
+  {id:"r11",name:"Nortriptyline",   synonyms:["Pamelor","Allegron"],                                class:"Antidepressant"},
+  {id:"r12",name:"Oxcarbazepine",   synonyms:["Trileptal"],                                         class:"Anticonvulsant"},
+  {id:"r13",name:"Trifluoperazine", synonyms:["Stelazine","Fluoperazine"],                          class:"Antipsychotic"},
+  {id:"r14",name:"Bupivacaine",     synonyms:["Marcaine","Sensorcaine","Exparel"],                  class:"Local Anaesthetic"},
+  {id:"r15",name:"Procaine",        synonyms:["Novocain"],                                          class:"Local Anaesthetic"},
+  {id:"r16",name:"Propofol",        synonyms:["Diprivan"],                                          class:"General Anaesthetic"},
+  {id:"r17",name:"Acetylcholine",   synonyms:[],                                                    class:"Cardiac Agent"},
+  {id:"r18",name:"Cocaine",         synonyms:[],                                                    class:"Illicit Drug"},
+  {id:"r19",name:"Cannabis",        synonyms:["THC","Marijuana","Hemp","Weed"],                     class:"Illicit Drug"},
+  {id:"r20",name:"Ergonovine",      synonyms:["Ergotrate","Methergine","Ergometrine"],              class:"Vasoconstrictor"},
+  {id:"r21",name:"Alcohol",         synonyms:["Ethanol","Spirits","Beer","Wine"],                   class:"Substance"},
+];
+
+const ORANGE = [
+  {id:"o01",name:"Amiodarone",      synonyms:["Cordarone","Pacerone"],                              class:"Antiarrhythmic"},
+  {id:"o02",name:"Cibenzoline",     synonyms:["Cipralen"],                                          class:"Antiarrhythmic"},
+  {id:"o03",name:"Disopyramide",    synonyms:["Norpace","Rythmodan"],                               class:"Antiarrhythmic"},
+  {id:"o04",name:"Lidocaine",       synonyms:["Xylocaine","Lignocaine","Xylocard"],                 class:"Anaesthetic"},
+  {id:"o05",name:"Propranolol",     synonyms:["Inderal","Deralin"],                                 class:"Beta-Blocker"},
+  {id:"o06",name:"Verapamil",       synonyms:["Calan","Isoptin","Verelan"],                         class:"Calcium Blocker"},
+  {id:"o07",name:"Vernakalant",     synonyms:["Brinavess"],                                         class:"Antiarrhythmic"},
+  {id:"o08",name:"Bupropion",       synonyms:["Wellbutrin","Zyban","Voxra"],                        class:"Antidepressant"},
+  {id:"o09",name:"Carbamazepine",   synonyms:["Tegretol","Carbatrol"],                              class:"Anticonvulsant"},
+  {id:"o10",name:"Cyamemazine",     synonyms:["Tercian"],                                           class:"Antipsychotic"},
+  {id:"o11",name:"Clotiapine",      synonyms:["Entumin"],                                           class:"Antipsychotic"},
+  {id:"o12",name:"Dosulepine",      synonyms:["Prothiaden","Dothep"],                               class:"Antidepressant"},
+  {id:"o13",name:"Doxepin",         synonyms:["Sinequan","Silenor"],                                class:"Antidepressant"},
+  {id:"o14",name:"Fluoxetine",      synonyms:["Prozac","Sarafem","Lovan"],                          class:"SSRI"},
+  {id:"o15",name:"Fluvoxamine",     synonyms:["Luvox","Faverin"],                                   class:"SSRI"},
+  {id:"o16",name:"Imipramine",      synonyms:["Tofranil"],                                          class:"Antidepressant"},
+  {id:"o17",name:"Lamotrigine",     synonyms:["Lamictal"],                                          class:"Anticonvulsant"},
+  {id:"o18",name:"Maprotiline",     synonyms:["Ludiomil"],                                          class:"Antidepressant"},
+  {id:"o19",name:"Paroxetine",      synonyms:["Paxil","Aropax","Seroxat"],                          class:"SSRI"},
+  {id:"o20",name:"Perphenazine",    synonyms:["Trilafon"],                                          class:"Antipsychotic"},
+  {id:"o21",name:"Phenytoin",       synonyms:["Dilantin","Epanutin"],                               class:"Anticonvulsant"},
+  {id:"o22",name:"Thioridazine",    synonyms:["Mellaril"],                                          class:"Antipsychotic"},
+  {id:"o23",name:"Ketamine",        synonyms:["Ketalar","Ketaset"],                                 class:"Anaesthetic"},
+  {id:"o24",name:"Tramadol",        synonyms:["Ultram","Tramal","Tramahexal","Zydol"],              class:"Opioid Analgesic"},
+  {id:"o25",name:"Diphenhydramine", synonyms:["Benadryl","Nytol","Flutab","Unisom","Sominex"],     class:"Antihistamine"},
+  {id:"o26",name:"Pseudoephedrine", synonyms:["Sudafed","Flutab","Sinutab","Dimetapp"],            class:"Decongestant"},
+  {id:"o27",name:"Terfenadine",     synonyms:["Seldane"],                                           class:"Antihistamine"},
+  {id:"o28",name:"Fexofenadine",    synonyms:["Allegra","Telfast"],                                 class:"Antihistamine"},
+  {id:"o29",name:"Metoclopramide",  synonyms:["Reglan","Maxolon","Pramin"],                         class:"Antiemetic"},
+  {id:"o30",name:"Indapamide",      synonyms:["Natrilix","Lozol"],                                  class:"Diuretic"},
+  {id:"o31",name:"Edrophonium",     synonyms:["Enlon","Tensilon"],                                  class:"Cholinergic"},
+];
+
+const COMBOS = [
+  {brand:"Flutab",       mfr:"SPIMACO",            country:"SA", ingredients:["Paracetamol","Pseudoephedrine","Diphenhydramine"]},
+  {brand:"Codral",       mfr:"Johnson and Johnson", country:"AU", ingredients:["Paracetamol","Pseudoephedrine","Codeine"]},
+  {brand:"Benadryl Allergy",mfr:"J&J",             country:"AU", ingredients:["Diphenhydramine"]},
+  {brand:"Nurofen Cold", mfr:"Reckitt",             country:"AU", ingredients:["Ibuprofen","Pseudoephedrine"]},
+  {brand:"Sudafed PE",   mfr:"Johnson and Johnson", country:"AU", ingredients:["Phenylephrine","Paracetamol"]},
+  {brand:"Demazin",      mfr:"Various",             country:"AU", ingredients:["Pseudoephedrine","Chlorpheniramine"]},
+];
+
+function norm(s){ return s.toLowerCase().replace(/\s*(hcl|hydrochloride|sulfate|sodium|maleate|tartrate|\d+\s*mg.*$)/gi,"").replace(/[^a-z\s]/g,"").trim(); }
+
+function matchOne(q){
+  const n=norm(q); if(n.length<2) return {red:[],orange:[],safe:[]};
+  const hit=d=>norm(d.name).includes(n)||n.includes(norm(d.name))||d.synonyms.some(s=>norm(s).includes(n)||n.includes(norm(s)));
+  const safe=n.includes("paracetamol")||n.includes("panadol")||n.includes("panamax")||n.includes("tylenol")||n.includes("acetaminophen");
+  return {red:RED.filter(hit), orange:ORANGE.filter(hit), safe:safe?[{name:"Paracetamol",note:"Plain formulation ONLY — not combination tablets"}]:[]};
+}
+
+function matchAll(list){
+  const allRed=[],allOrange=[],details=[];
+  list.forEach(ing=>{
+    const r=matchOne(ing);
+    details.push({name:ing,red:r.red,orange:r.orange,safe:r.safe});
+    r.red.forEach(d=>{if(!allRed.find(x=>x.id===d.id))allRed.push(d);});
+    r.orange.forEach(d=>{if(!allOrange.find(x=>x.id===d.id))allOrange.push(d);});
+  });
+  return {allRed,allOrange,details};
+}
+
+function findCombo(q){
+  const n=q.toLowerCase();
+  return COMBOS.find(c=>c.brand.toLowerCase().includes(n)||n.includes(c.brand.toLowerCase()));
+}
+
+// Notifications
+const SCHEDS=[
+  {id:"fajr",      grp:"prayer",   label:"Fajr Prayer",         hr:5,  mn:0,  icon:"🌙",body:"Time for Fajr. Begin your day with Allah. Then check your temperature."},
+  {id:"temp_am",   grp:"temp",     label:"Morning Temp Check",  hr:6,  mn:30, icon:"🌡️",body:"Check your temperature now. If 37.5C or above contact your cardiologist."},
+  {id:"water1",    grp:"water",    label:"Morning Hydration",   hr:8,  mn:0,  icon:"💧",body:"Drink a glass of water. Dehydration is a Brugada trigger."},
+  {id:"drug_check",grp:"medicine", label:"Medicine Reminder",   hr:8,  mn:30, icon:"💊",body:"Taking any medicine today? Check it in Brugada Guardian FIRST."},
+  {id:"dhuhr",     grp:"prayer",   label:"Dhuhr Prayer",        hr:12, mn:30, icon:"☀️",body:"Time for Dhuhr prayer. Pause, breathe, reconnect with Allah."},
+  {id:"water2",    grp:"water",    label:"Midday Hydration",    hr:13, mn:0,  icon:"💧",body:"Another glass of water. Stay hydrated throughout the day."},
+  {id:"water3",    grp:"water",    label:"Afternoon Hydration", hr:15, mn:30, icon:"💧",body:"You need 8+ glasses daily. Keep drinking water."},
+  {id:"asr",       grp:"prayer",   label:"Asr Prayer",          hr:15, mn:45, icon:"🌤",body:"Time for Asr prayer."},
+  {id:"cooldown",  grp:"safety",   label:"Exercise Safety",     hr:16, mn:30, icon:"⚠️",body:"Exercised today? Cool down SLOWLY. Rapid heart rate changes are dangerous."},
+  {id:"temp_pm",   grp:"temp",     label:"Evening Temp Check",  hr:17, mn:0,  icon:"🌡️",body:"Check your temperature. Treat 37.5C or above — contact your cardiologist."},
+  {id:"maghrib",   grp:"prayer",   label:"Maghrib Prayer",      hr:18, mn:30, icon:"🌇",body:"Time for Maghrib prayer. Zero alcohol tonight. Always."},
+  {id:"water4",    grp:"water",    label:"Evening Hydration",   hr:19, mn:0,  icon:"💧",body:"Evening water check. No alcohol ever. It is a Brugada trigger."},
+  {id:"isha",      grp:"prayer",   label:"Isha Prayer",         hr:21, mn:0,  icon:"⭐",body:"Time for Isha prayer. End your day in peace and trust in Allah."},
+  {id:"diary",     grp:"diary",    label:"Diary Reminder",      hr:21, mn:30, icon:"📝",body:"Log today's symptoms before sleep. This helps your cardiologist."},
+  {id:"temp_night",grp:"temp",     label:"Night Temp Check",    hr:22, mn:0,  icon:"🌡️",body:"Final temperature check before bed. Keep your room cool, not cold."},
+];
+
+let _tmr=[];
+function schedAll(ids){
+  _tmr.forEach(clearTimeout);_tmr=[];
+  if(!("Notification"in window)||Notification.permission!=="granted")return;
+  const now=new Date();
+  ids.forEach(id=>{
+    const s=SCHEDS.find(x=>x.id===id);if(!s)return;
+    for(let day=0;day<=1;day++){
+      const t=new Date(now);t.setDate(t.getDate()+day);t.setHours(s.hr,s.mn,0,0);
+      const ms=t-now;
+      if(ms>0&&ms<48*3600*1000) _tmr.push(setTimeout(()=>new Notification("Brugada Guardian — "+s.label,{body:s.body,tag:s.id,icon:"/icon-192.png"}),ms));
+    }
+  });
+}
+
+// Design tokens
+const T={
+  bg0:"#04080f",bg1:"#080f1c",bg2:"#0c1624",bg3:"#111e30",
+  bd0:"#1a2e48",bd1:"#243d58",
+  tx0:"#f0f6ff",tx1:"#a8c0d8",tx2:"#5a7a96",
+  ac:"#3b82f6",acL:"#60a5fa",
+  red:"#ef4444",redBg:"#150606",redBd:"#7f1d1d",
+  orange:"#f97316",orangeBg:"#130a02",orangeBd:"#7c3000",
+  green:"#22c55e",greenBg:"#031108",greenBd:"#14532d",
+  amber:"#f59e0b",amberBg:"#120d01",amberBd:"#78350f",
+  blue:"#3b82f6",blueBg:"#050d1f",blueBd:"#1e3a8a",
+};
+const s={
+  card:{background:T.bg2,border:"1px solid "+T.bd0,borderRadius:"18px",padding:"18px",marginBottom:"12px"},
+  rCard:{background:T.redBg,border:"2px solid "+T.redBd,borderRadius:"18px",padding:"18px",marginBottom:"12px"},
+  oCard:{background:T.orangeBg,border:"2px solid "+T.orangeBd,borderRadius:"18px",padding:"18px",marginBottom:"12px"},
+  gCard:{background:T.greenBg,border:"2px solid "+T.greenBd,borderRadius:"18px",padding:"18px",marginBottom:"12px"},
+  aCard:{background:T.amberBg,border:"2px solid "+T.amberBd,borderRadius:"18px",padding:"18px",marginBottom:"12px"},
+  bCard:{background:T.blueBg,border:"2px solid "+T.blueBd,borderRadius:"18px",padding:"18px",marginBottom:"12px"},
+  h1:{fontSize:"24px",fontWeight:"800",color:T.tx0,letterSpacing:"-0.5px",marginBottom:"4px"},
+  h2:{fontSize:"16px",fontWeight:"700",color:T.tx0,marginBottom:"8px"},
+  h3:{fontSize:"14px",fontWeight:"700",color:T.tx0,marginBottom:"6px"},
+  body:{fontSize:"13px",color:T.tx1,lineHeight:"1.7",marginBottom:"8px"},
+  sm:{fontSize:"11px",color:T.tx2,lineHeight:"1.5"},
+  inp:{background:T.bg1,border:"1px solid "+T.bd0,borderRadius:"14px",padding:"13px 16px",color:T.tx0,fontSize:"15px",width:"100%",outline:"none",boxSizing:"border-box"},
+  ta:{background:T.bg1,border:"1px solid "+T.bd0,borderRadius:"14px",padding:"13px 16px",color:T.tx0,fontSize:"14px",width:"100%",outline:"none",boxSizing:"border-box",resize:"vertical",minHeight:"90px"},
+  badge:(c)=>({background:c+"22",color:c,border:"1px solid "+c+"55",borderRadius:"20px",padding:"3px 10px",fontSize:"11px",fontWeight:"700",display:"inline-block"}),
+  btn:(bg,c)=>({background:bg,color:c||"white",border:"none",borderRadius:"14px",padding:"14px 18px",fontSize:"14px",fontWeight:"700",cursor:"pointer",width:"100%"}),
+  btnSm:(bg)=>({background:bg,color:"white",border:"none",borderRadius:"10px",padding:"10px 16px",fontSize:"13px",fontWeight:"700",cursor:"pointer"}),
+  ref:{fontSize:"10px",color:T.tx2,marginTop:"4px"},
+};
+
+// ERROR BOUNDARY
+class ErrBound extends Component {
+  constructor(p){super(p);this.state={err:false};}
+  static getDerivedStateFromError(){return{err:true};}
+  render(){
+    if(this.state.err)return(
+      <div style={{...s.rCard,margin:"16px",textAlign:"center"}}>
+        <div style={{fontSize:"36px",marginBottom:"10px"}}>⚠️</div>
+        <div style={{...s.h2,color:T.red}}>Something went wrong here</div>
+        <p style={s.body}>In an emergency always call 000.</p>
+        <button style={s.btn(T.ac)} onClick={()=>this.setState({err:false})}>Try Again</button>
+      </div>
+    );
+    return this.props.children;
+  }
+}
+
+// DISCLAIMER
+function Disclaimer({onAccept}){
+  return(
+    <div style={{position:"fixed",inset:0,background:"rgba(4,8,15,0.97)",zIndex:1000,display:"flex",alignItems:"center",justifyContent:"center",padding:"20px",overflowY:"auto"}}>
+      <div style={{background:T.bg2,border:"1px solid "+T.bd0,borderRadius:"24px",padding:"28px",maxWidth:"420px",width:"100%"}}>
+        <div style={{textAlign:"center",marginBottom:"20px"}}>
+          <div style={{fontSize:"52px",marginBottom:"10px"}}>♥</div>
+          <div style={{fontSize:"22px",fontWeight:"800",color:T.tx0,marginBottom:"4px"}}>Brugada Guardian</div>
+          <div style={{...s.sm,color:T.tx2,letterSpacing:"1px",textTransform:"uppercase"}}>Medical Disclaimer</div>
+        </div>
+        {[
+          {icon:"🏥",title:"Not a Medical Device",text:"This is a personal safety reference tool. It is NOT a substitute for professional medical advice from your cardiologist."},
+          {icon:"💊",title:"Drug Information",text:"Drug data is from BrugadaDrugs.org (University of Amsterdam). Always verify with your cardiologist or pharmacist before taking any medicine."},
+          {icon:"🌡️",title:"Temperature Guidance",text:"Thresholds shown are general guidance only. Follow your cardiologist's specific instructions for your individual case."},
+          {icon:"🚨",title:"Emergency",text:"In any medical emergency call 000 immediately. Do not rely on this app in an acute emergency."},
+        ].map((item,i)=>(
+          <div key={i} style={{...s.card,background:T.bg3,marginBottom:"10px"}}>
+            <div style={{display:"flex",gap:"12px",alignItems:"flex-start"}}>
+              <span style={{fontSize:"22px",flexShrink:0}}>{item.icon}</span>
+              <div>
+                <div style={s.h3}>{item.title}</div>
+                <p style={{...s.body,marginBottom:0,fontSize:"12px"}}>{item.text}</p>
+              </div>
+            </div>
+          </div>
+        ))}
+        <p style={{...s.sm,textAlign:"center",marginBottom:"16px",color:T.tx2}}>By continuing you acknowledge this is a personal reference tool only.</p>
+        <button style={s.btn(T.ac)} onClick={onAccept}>I Understand — Open Brugada Guardian</button>
+      </div>
+    </div>
+  );
+}
+
+// MAIN APP
+function App(){
+  const [tab,setTab]=useState("home");
+  const [accepted,setAccepted]=useState(()=>store.get("ba")||false);
+  const [drugQ,setDrugQ]=useState("");
+  const [drugR,setDrugR]=useState(null);
+  const [tempV,setTempV]=useState("");
+  const [temps,setTemps]=useState(()=>store.get("bt")||[]);
+  const [diary,setDiary]=useState(()=>store.get("bd")||[]);
+  const [dNote,setDNote]=useState("");
+  const [dSyms,setDSyms]=useState([]);
+  const [sos,setSos]=useState(()=>store.get("bs")||{name:"",phone:"",rel:""});
+  const [sosSaved,setSosSaved]=useState(false);
+  const [openL,setOpenL]=useState({red:false,orange:false});
+  const [notifP,setNotifP]=useState(()=>"Notification"in window?Notification.permission:"default");
+  const [enabledN,setEnabledN]=useState(()=>store.get("bn")||SCHEDS.map(s=>s.id));
+
+  const lastT=temps[0]?.v;
+  const fCrit=lastT&&lastT>=39,fHigh=lastT&&lastT>=38&&lastT<39,fWarn=lastT&&lastT>=37.5&&lastT<38,anyF=fCrit||fHigh||fWarn;
+
+  useEffect(()=>{if(notifP==="granted")schedAll(enabledN);},[enabledN,notifP]);
+
+  const enableN=async()=>{
+    if(!("Notification"in window))return alert("Notifications not supported on this browser.");
+    const p=await Notification.requestPermission();
+    setNotifP(p);
+    if(p==="granted"){schedAll(enabledN);new Notification("Brugada Guardian",{body:"Notifications enabled! You will receive prayer, temperature, and safety reminders.",tag:"welcome",icon:"/icon-192.png"});}
+    else alert("To enable notifications: go to Settings > Safari > [this site] > Notifications > Allow");
+  };
+
+  const toggleN=id=>{
+    const next=enabledN.includes(id)?enabledN.filter(x=>x!==id):[...enabledN,id];
+    setEnabledN(next);store.set("bn",next);
+  };
+
+  const logTemp=()=>{
+    const v=parseFloat(tempV);if(isNaN(v)||v<34||v>43)return;
+    const next=[{v,t:new Date().toISOString()},...temps].slice(0,60);
+    setTemps(next);setTempV("");store.set("bt",next);
+    if(v>=37.5&&notifP==="granted"){
+      const body=v>=39?"CRITICAL "+v+"C — Go to Emergency NOW. Say: Brugada Syndrome Type A."
+        :v>=38?"FEVER "+v+"C — Contact your cardiologist NOW. Take plain Panadol as directed."
+        :"Temperature "+v+"C — Consult your cardiologist. Consider plain Panadol as directed.";
+      new Notification("Brugada Guardian — FEVER ALERT",{body,tag:"fever",requireInteraction:true,icon:"/icon-192.png"});
+    }
+  };
+
+  const logDiary=()=>{
+    const parts=[dSyms.length?"Symptoms: "+dSyms.join(", "):"",dNote.trim()].filter(Boolean).join("\n");
+    if(!parts)return;
+    const next=[{text:parts,t:new Date().toISOString()},...diary].slice(0,200);
+    setDiary(next);setDNote("");setDSyms([]);store.set("bd",next);
+  };
+
+  const saveSOS=()=>{store.set("bs",sos);setSosSaved(true);setTimeout(()=>setSosSaved(false),2500);};
+
+  const searchDrug=useCallback(q=>{
+    setDrugQ(q);
+    if(q.length<2){setDrugR(null);return;}
+    const combo=findCombo(q);
+    if(combo){const r=matchAll(combo.ingredients);setDrugR({type:"combo",combo,...r});}
+    else{const r=matchOne(q);setDrugR({type:"single",...r,details:[{name:q,red:r.red,orange:r.orange,safe:r.safe}]});}
+  },[]);
+
+  const acceptD=()=>{setAccepted(true);store.set("ba",true);};
+
+  const TABS=[
+    {id:"home",icon:"⬡",lbl:"Home"},{id:"drugs",icon:"✦",lbl:"Drugs"},
+    {id:"fever",icon:"◈",lbl:"Fever"},{id:"day",icon:"◧",lbl:"Day"},
+    {id:"sos",icon:"⬢",lbl:"SOS"},{id:"diary",icon:"◉",lbl:"Diary"},
+    {id:"faith",icon:"✧",lbl:"Faith"},{id:"notif",icon:"◎",lbl:"Alerts"},
+  ];
+
+  const pp={temps,logTemp,tempV,setTempV,diary,logDiary,dNote,setDNote,dSyms,setDSyms,sos,setSos,saveSOS,sosSaved,openL,setOpenL,notifP,enableN,enabledN,toggleN,drugQ,drugR,searchDrug,setTab,lastT,fCrit,fHigh,fWarn,anyF};
+
+  return(
+    <div style={{background:T.bg0,color:T.tx0,minHeight:"100vh",paddingBottom:"80px"}}>
+      {!accepted&&<Disclaimer onAccept={acceptD}/>}
+
+      {/* HEADER */}
+      <div style={{background:T.bg1+"ee",borderBottom:"1px solid "+T.bd0,padding:"14px 16px",display:"flex",alignItems:"center",justifyContent:"space-between",position:"sticky",top:0,zIndex:100}}>
+        <div style={{display:"flex",alignItems:"center",gap:"10px"}}>
+          <div style={{width:"34px",height:"34px",borderRadius:"10px",background:"linear-gradient(135deg,#dc2626,#9f1239)",display:"flex",alignItems:"center",justifyContent:"center",fontSize:"18px",flexShrink:0}}>♥</div>
+          <div>
+            <div style={{fontSize:"16px",fontWeight:"800",color:T.tx0,letterSpacing:"-0.3px"}}>Brugada Guardian</div>
+            <div style={{fontSize:"10px",color:T.tx2,fontWeight:"600",letterSpacing:"1px",textTransform:"uppercase"}}>Type A — Personal Safety</div>
+          </div>
+        </div>
+        <div style={{display:"flex",gap:"8px",alignItems:"center"}}>
+          <div onClick={()=>setTab("notif")} style={{background:notifP==="granted"?T.greenBg:T.amberBg,color:notifP==="granted"?T.green:T.amber,border:"1px solid "+(notifP==="granted"?T.greenBd:T.amberBd),borderRadius:"20px",padding:"5px 11px",fontSize:"11px",fontWeight:"700",cursor:"pointer"}}>
+            {notifP==="granted"?"🔔 ON":"🔕 OFF"}
+          </div>
+          <div onClick={()=>setTab("fever")} style={{background:anyF?(fCrit?T.redBg:T.orangeBg):T.bg3,color:anyF?(fCrit?T.red:T.orange):T.tx2,border:"1px solid "+(anyF?(fCrit?T.redBd:T.orangeBd):T.bd0),borderRadius:"20px",padding:"5px 11px",fontSize:"12px",fontWeight:"700",cursor:"pointer"}}>
+            {"🌡️ "+(lastT?lastT+"°C":"—")}
+          </div>
+        </div>
+      </div>
+
+      {/* FEVER BANNER */}
+      {anyF&&(
+        <div className="bGlow" onClick={()=>setTab("fever")} style={{background:fCrit?"#3d0000":fHigh?"#2d1000":"#1d1800",borderBottom:"2px solid "+(fCrit?T.red:fHigh?T.orange:T.amber),padding:"12px 16px",cursor:"pointer",display:"flex",alignItems:"center",justifyContent:"space-between"}}>
+          <div>
+            <div style={{fontWeight:"800",color:fCrit?T.red:fHigh?T.orange:T.amber,fontSize:"14px"}}>
+              {fCrit?"🚨 CRITICAL — "+lastT+"°C":fHigh?"⚠️ FEVER — "+lastT+"°C":"⚡ Rising — "+lastT+"°C"}
+            </div>
+            <div style={{fontSize:"12px",color:T.tx1,marginTop:"2px"}}>
+              {fCrit?"Go to Emergency NOW":"Contact your cardiologist immediately"}
+            </div>
+          </div>
+          <span style={{color:T.tx2,fontSize:"22px"}}>›</span>
+        </div>
+      )}
+
+      <ErrBound>
+        <div style={{padding:"18px 16px"}} className="bSlide">
+          {tab==="home"  && <HomePage  {...pp}/>}
+          {tab==="drugs" && <DrugsPage {...pp}/>}
+          {tab==="fever" && <FeverPage {...pp}/>}
+          {tab==="day"   && <DayPage/>}
+          {tab==="sos"   && <SOSPage  {...pp}/>}
+          {tab==="diary" && <DiaryPage {...pp}/>}
+          {tab==="faith" && <FaithPage/>}
+          {tab==="notif" && <NotifPage {...pp}/>}
+        </div>
+      </ErrBound>
+
+      {/* NAV */}
+      <nav style={{position:"fixed",bottom:0,left:0,right:0,background:T.bg1,borderTop:"1px solid "+T.bd0,display:"flex",zIndex:200,padding:"8px 0 14px"}}>
+        {TABS.map(t=>(
+          <div key={t.id} onClick={()=>setTab(t.id)} style={{flex:1,display:"flex",flexDirection:"column",alignItems:"center",gap:"3px",cursor:"pointer"}}>
+            <div style={{width:"36px",height:"36px",borderRadius:"12px",background:tab===t.id?T.ac+"22":"transparent",display:"flex",alignItems:"center",justifyContent:"center"}}>
+              <span style={{fontSize:"16px",color:tab===t.id?T.acL:T.tx2}}>{t.icon}</span>
+            </div>
+            <span style={{fontSize:"9px",fontWeight:"700",letterSpacing:"0.5px",textTransform:"uppercase",color:tab===t.id?T.acL:T.tx2}}>{t.lbl}</span>
+          </div>
+        ))}
+      </nav>
+    </div>
+  );
+}
+
+// HOME
+function HomePage({lastT,fCrit,fHigh,fWarn,anyF,diary,notifP,enableN,setTab}){
+  const hr=new Date().getHours();
+  const greet=hr<5?"Peace at Night — بسم الله":hr<12?"Good Morning — صباح الخير":hr<17?"Good Afternoon":hr<21?"Good Evening — مساء الخير":"Peace at Night";
+  return(
+    <div>
+      <div style={s.h1}>{greet+" 🌟"}</div>
+      <p style={{...s.body,color:T.tx2,marginBottom:"20px"}}>Your Brugada Guardian is active and monitoring.</p>
+      {notifP!=="granted"&&(
+        <div style={{...s.aCard,display:"flex",gap:"14px",alignItems:"center",marginBottom:"16px"}}>
+          <div style={{fontSize:"32px",flexShrink:0}}>🔕</div>
+          <div style={{flex:1}}>
+            <div style={{...s.h3,color:T.amber}}>Enable Notifications</div>
+            <p style={{...s.body,fontSize:"12px",marginBottom:"10px"}}>Get prayer reminders, fever alerts, hydration and medicine safety reminders.</p>
+            <button style={s.btn(T.amber)} onClick={enableN}>🔔 Enable Now</button>
+          </div>
+        </div>
+      )}
+      <div style={{display:"grid",gridTemplateColumns:"1fr 1fr",gap:"10px",marginBottom:"16px"}}>
+        <div style={{...s.card,cursor:"pointer",border:"1px solid "+(anyF?T.redBd:T.bd0)}} onClick={()=>setTab("fever")}>
+          <div style={{fontSize:"11px",color:T.tx2,fontWeight:"600",marginBottom:"8px",textTransform:"uppercase",letterSpacing:"0.8px"}}>Temperature</div>
+          <div style={{fontSize:"28px",fontWeight:"800",color:anyF?(fCrit?T.red:fHigh?T.orange:T.amber):T.green,lineHeight:1}}>{lastT?lastT+"°C":"—"}</div>
+          <div style={{fontSize:"11px",color:T.tx2,marginTop:"6px"}}>{anyF?(fCrit?"Critical":fHigh?"Fever":"Rising"):"Normal"}</div>
+        </div>
+        <div style={{...s.card,cursor:"pointer"}} onClick={()=>setTab("diary")}>
+          <div style={{fontSize:"11px",color:T.tx2,fontWeight:"600",marginBottom:"8px",textTransform:"uppercase",letterSpacing:"0.8px"}}>Diary</div>
+          <div style={{fontSize:"28px",fontWeight:"800",color:T.acL,lineHeight:1}}>{diary.length}</div>
+          <div style={{fontSize:"11px",color:T.tx2,marginTop:"6px"}}>Entries logged</div>
+        </div>
+      </div>
+      <div style={s.aCard}>
+        <div style={{...s.h2,color:T.amber}}>⚡ Your 5 Non-Negotiable Rules</div>
+        {["Check temperature every morning. If 37.5°C or above, consult your cardiologist about taking plain Panadol.",
+          "Check EVERY medicine in Brugada Guardian BEFORE taking it — including cold and flu tablets.",
+          "Zero alcohol. Zero recreational drugs. Absolutely no exceptions.",
+          "8 or more glasses of water every day. Never get dehydrated.",
+          "Tell every doctor, dentist and surgeon about Brugada BEFORE any procedure or anaesthetic."
+        ].map((rule,i)=>(
+          <div key={i} style={{display:"flex",gap:"12px",marginBottom:"10px",alignItems:"flex-start"}}>
+            <div style={{width:"24px",height:"24px",borderRadius:"8px",background:T.amber+"22",color:T.amber,fontSize:"12px",fontWeight:"800",display:"flex",alignItems:"center",justifyContent:"center",flexShrink:0}}>{i+1}</div>
+            <span style={{fontSize:"13px",color:"#fef3c7",lineHeight:"1.6"}}>{rule}</span>
+          </div>
+        ))}
+      </div>
+      <div style={{...s.h2,marginBottom:"12px"}}>Quick Actions</div>
+      <div style={{display:"grid",gridTemplateColumns:"1fr 1fr",gap:"10px"}}>
+        {[{icon:"💊",lbl:"Check a Drug",tab:"drugs"},{icon:"🌡️",lbl:"Log Temperature",tab:"fever"},{icon:"🆘",lbl:"Emergency Card",tab:"sos"},{icon:"📋",lbl:"Today's Routine",tab:"day"},{icon:"📝",lbl:"Log Symptoms",tab:"diary"},{icon:"🕌",lbl:"Prayer & Dhikr",tab:"faith"}].map(a=>(
+          <div key={a.tab} onClick={()=>setTab(a.tab)} style={{...s.card,cursor:"pointer",textAlign:"center"}}>
+            <div style={{fontSize:"28px",marginBottom:"8px"}}>{a.icon}</div>
+            <div style={{fontSize:"13px",fontWeight:"700",color:T.tx0}}>{a.lbl}</div>
+          </div>
+        ))}
+      </div>
+      <div style={{...s.card,background:T.bg1,marginTop:"16px"}}>
+        <p style={{...s.sm,color:T.tx2,marginBottom:0}}>Drug data: BrugadaDrugs.org — University of Amsterdam Academic Medical Center. Postema PG et al. Heart Rhythm 2009;6(9):1335-1341 (PMID 19716089). Updated November 2024.</p>
+      </div>
+    </div>
+  );
+}
+
+// DRUG HELPERS
+function DrugItem({d,col}){
+  return(
+    <div style={{marginBottom:"10px",paddingBottom:"10px",borderBottom:"1px solid rgba(255,255,255,0.06)"}}>
+      <div style={{display:"flex",justifyContent:"space-between",alignItems:"center",flexWrap:"wrap",gap:"6px"}}>
+        <span style={{fontWeight:"700",color:col,fontSize:"15px"}}>{d.name}</span>
+        <span style={s.badge(col)}>{d.class}</span>
+      </div>
+      {d.synonyms&&d.synonyms.length>0&&<p style={{...s.sm,marginTop:"4px",marginBottom:0}}>{"Known as: "+d.synonyms.join(", ")}</p>}
+    </div>
+  );
+}
+
+function IngResults({allRed,allOrange,details}){
+  return(
+    <div>
+      <div style={s.card}>
+        <div style={s.h2}>🔬 Per-Ingredient Check</div>
+        {details.map((item,i)=>{
+          const risk=item.red.length>0?"red":item.orange.length>0?"orange":"safe";
+          const col={red:T.red,orange:T.orange,safe:T.green}[risk];
+          const bg={red:T.redBg,orange:T.orangeBg,safe:T.greenBg}[risk];
+          const bd={red:T.redBd,orange:T.orangeBd,safe:T.greenBd}[risk];
+          return(
+            <div key={i} style={{background:bg,border:"1px solid "+bd,borderRadius:"12px",padding:"12px",marginBottom:"8px"}}>
+              <div style={{display:"flex",justifyContent:"space-between",alignItems:"center",flexWrap:"wrap",gap:"6px"}}>
+                <span style={{fontWeight:"700",color:col,fontSize:"14px"}}>{risk==="red"?"🚨":risk==="orange"?"⚠️":"✅"}{" "+item.name}</span>
+                <span style={s.badge(col)}>{risk==="red"?"RED LIST":risk==="orange"?"ORANGE LIST":"Clear"}</span>
+              </div>
+              {item.red.length>0&&<p style={{...s.body,color:"#fca5a5",fontSize:"12px",marginTop:"6px",marginBottom:0}}>{"Matches: "+item.red.map(d=>d.name).join(", ")}</p>}
+              {item.orange.length>0&&<p style={{...s.body,color:"#fdba74",fontSize:"12px",marginTop:"6px",marginBottom:0}}>{"Matches: "+item.orange.map(d=>d.name).join(", ")}</p>}
+            </div>
+          );
+        })}
+      </div>
+      {allRed.length>0&&<div style={s.rCard}><div style={{...s.h2,color:T.red}}>🚨 RED LIST — DO NOT TAKE</div><p style={{...s.sm,marginBottom:"12px"}}>Source: BrugadaDrugs.org — strongly advised to avoid in ALL Brugada patients</p>{allRed.map(d=><DrugItem key={d.id} d={d} col="#fca5a5"/>)}</div>}
+      {allOrange.length>0&&<div style={s.oCard}><div style={{...s.h2,color:T.orange}}>⚠️ ORANGE LIST — Preferably Avoid</div><p style={{...s.sm,marginBottom:"12px"}}>Source: BrugadaDrugs.org — use only if no alternative, under ECG monitoring</p>{allOrange.map(d=><DrugItem key={d.id} d={d} col="#fdba74"/>)}</div>}
+      {allRed.length===0&&allOrange.length===0&&<div style={s.gCard}><div style={{...s.h2,color:T.green}}>✅ No Flagged Ingredients</div><p style={{...s.body,color:"#86efac"}}>No identified ingredients on BrugadaDrugs.org avoid lists.</p><p style={s.sm}>Always verify at brugadadrugs.org and confirm with your cardiologist before taking any medication.</p></div>}
+    </div>
+  );
+}
+
+// DRUGS PAGE
+function DrugsPage({drugQ,drugR,searchDrug,openL,setOpenL}){
+  return(
+    <div>
+      <div style={s.h1}>💊 Drug Safety</div>
+      <p style={s.body}>Every ingredient checked against BrugadaDrugs.org separately.</p>
+      <div style={{...s.oCard,display:"flex",gap:"12px",alignItems:"flex-start"}}>
+        <span style={{fontSize:"24px",flexShrink:0}}>⚠️</span>
+        <div>
+          <div style={{...s.h3,color:T.orange}}>Flutab Warning — Your Case</div>
+          <p style={{...s.body,fontSize:"12px",marginBottom:"4px"}}>Flutab (SPIMACO) contains Diphenhydramine HCl 25mg — Orange List (BrugadaDrugs.org). This caused your ICU admission. Never take Flutab again.</p>
+          <p style={s.ref}>BrugadaDrugs.org; Postema PG et al. Heart Rhythm 2009</p>
+        </div>
+      </div>
+      <input style={{...s.inp,fontSize:"16px",padding:"15px 16px",marginBottom:"14px"}} placeholder="Type medicine name e.g. Flutab, Tramadol, Benadryl, Prozac..." value={drugQ} onChange={e=>searchDrug(e.target.value)} autoFocus/>
+      <p style={{...s.sm,textAlign:"center",marginBottom:"14px"}}>Type brand name or active ingredient. Combination medicines detected automatically.</p>
+
+      {drugR&&(
+        drugR.type==="combo"?(
+          <div>
+            <div style={s.card}>
+              <div style={{...s.h2,color:T.amber}}>📦 Combination Medicine Detected</div>
+              <p style={s.body}>Brand: <strong style={{color:T.tx0}}>{drugR.combo.brand}</strong> — {drugR.combo.mfr} ({drugR.combo.country})</p>
+              <p style={{...s.body,fontSize:"12px"}}>Contains {drugR.combo.ingredients.length} ingredients — each checked below:</p>
+              {drugR.combo.ingredients.map((ing,i)=><div key={i} style={{background:T.bg1,borderRadius:"10px",padding:"8px 12px",marginBottom:"4px",fontSize:"13px",color:T.tx1}}>{ing}</div>)}
+            </div>
+            <IngResults allRed={drugR.allRed} allOrange={drugR.allOrange} details={drugR.details}/>
+          </div>
+        ):(
+          <div>
+            {drugR.red&&drugR.red.length>0&&<div style={s.rCard}><div style={{...s.h2,color:T.red}}>🚨 RED LIST — DO NOT TAKE</div>{drugR.red.map(d=><DrugItem key={d.id} d={d} col="#fca5a5"/>)}</div>}
+            {drugR.orange&&drugR.orange.length>0&&<div style={s.oCard}><div style={{...s.h2,color:T.orange}}>⚠️ ORANGE LIST — Preferably Avoid</div>{drugR.orange.map(d=><DrugItem key={d.id} d={d} col="#fdba74"/>)}</div>}
+            {drugR.safe&&drugR.safe.length>0&&<div style={s.gCard}><div style={{...s.h2,color:T.green}}>✅ Safe for Fever</div>{drugR.safe.map((d,i)=><div key={i}><span style={{color:"#86efac",fontWeight:"700"}}>{d.name}</span><span style={{...s.sm,marginLeft:"8px"}}>{d.note}</span></div>)}</div>}
+            {drugR.red&&drugR.orange&&drugR.red.length===0&&drugR.orange.length===0&&(!drugR.safe||drugR.safe.length===0)&&drugQ.length>=2&&(
+              <div style={s.gCard}><div style={{...s.h2,color:T.green}}>✅ Not on Avoid Lists</div><p style={{...s.body,color:"#86efac"}}>{"\""+drugQ+"\" not found on BrugadaDrugs.org avoid lists."}</p><p style={s.sm}>Always verify at brugadadrugs.org and confirm with your cardiologist.</p></div>
+            )}
+          </div>
+        )
+      )}
+
+      {/* Full lists */}
+      <div style={{marginBottom:"10px"}}>
+        <button onClick={()=>setOpenL(p=>({...p,red:!p.red}))} style={{background:T.redBg,border:"1px solid "+T.redBd,borderRadius:"14px",padding:"13px 16px",color:T.red,fontWeight:"700",fontSize:"13px",cursor:"pointer",width:"100%",textAlign:"left",display:"flex",justifyContent:"space-between",alignItems:"center"}}>
+          <span>{"🔴 Full Red List ("+RED.length+" drugs — Avoid)"}</span><span>{openL.red?"▲":"▼"}</span>
+        </button>
+        {openL.red&&<div style={{background:T.redBg,border:"1px solid "+T.redBd,borderTop:"none",borderRadius:"0 0 14px 14px",padding:"14px",maxHeight:"300px",overflowY:"auto"}}>{RED.map(d=><div key={d.id} style={{display:"flex",justifyContent:"space-between",marginBottom:"8px",flexWrap:"wrap",gap:"4px"}}><span style={{color:"#fca5a5",fontWeight:"600",fontSize:"13px"}}>{d.name}</span><span style={s.sm}>{d.synonyms.slice(0,3).join(", ")}</span></div>)}</div>}
+      </div>
+      <div style={{marginBottom:"12px"}}>
+        <button onClick={()=>setOpenL(p=>({...p,orange:!p.orange}))} style={{background:T.orangeBg,border:"1px solid "+T.orangeBd,borderRadius:"14px",padding:"13px 16px",color:T.orange,fontWeight:"700",fontSize:"13px",cursor:"pointer",width:"100%",textAlign:"left",display:"flex",justifyContent:"space-between",alignItems:"center"}}>
+          <span>{"🟠 Orange List ("+ORANGE.length+" drugs — Prefer to Avoid)"}</span><span>{openL.orange?"▲":"▼"}</span>
+        </button>
+        {openL.orange&&<div style={{background:T.orangeBg,border:"1px solid "+T.orangeBd,borderTop:"none",borderRadius:"0 0 14px 14px",padding:"14px",maxHeight:"300px",overflowY:"auto"}}>{ORANGE.map(d=><div key={d.id} style={{display:"flex",justifyContent:"space-between",marginBottom:"8px",flexWrap:"wrap",gap:"4px"}}><span style={{color:"#fdba74",fontWeight:"600",fontSize:"13px"}}>{d.name}</span><span style={s.sm}>{d.synonyms.slice(0,3).join(", ")}</span></div>)}</div>}
+      </div>
+      <div style={s.gCard}>
+        <div style={{...s.h2,color:T.green}}>✅ Safe for Fever</div>
+        <div style={{fontWeight:"700",color:"#86efac",fontSize:"15px",marginBottom:"6px"}}>Plain Paracetamol — Panadol / Panamax only</div>
+        <p style={{...s.body,color:T.red,fontWeight:"700",fontSize:"12px"}}>NOT Flutab. NOT Panadol Cold and Flu. NOT combination tablets. Plain Paracetamol only.</p>
+        <p style={s.ref}>StatPearls 2025; ESC 2022; BrugadaDrugs.org</p>
+      </div>
+    </div>
+  );
+}
+
+// FEVER PAGE
+function FeverPage({tempV,setTempV,logTemp,temps,lastT}){
+  const last=temps[0]?.v;
+  const lv=last>=39?"critical":last>=38?"high":last>=37.5?"caution":"normal";
+  const lc={critical:T.red,high:T.orange,caution:T.amber,normal:T.green}[lv];
+  const lm={critical:"🚨 CRITICAL — Go to Emergency NOW. Say: Brugada Syndrome Type A.",high:"⚠️ FEVER — Contact your cardiologist NOW.",caution:"⚡ Rising — Consult your cardiologist. Consider plain Panadol as directed.",normal:"✅ Normal. Keep monitoring daily."}[lv];
+  const recent=temps.slice(0,10).reverse();
+  return(
+    <div>
+      <div style={s.h1}>🌡️ Fever Monitor</div>
+      <p style={s.body}>Fever is your primary trigger. Log every reading. Notifications fire automatically at 37.5°C.</p>
+      {last&&<div style={{background:lc+"12",border:"2px solid "+lc,borderRadius:"22px",padding:"28px",textAlign:"center",marginBottom:"18px"}}><div style={{fontSize:"58px",fontWeight:"800",color:lc,lineHeight:1,letterSpacing:"-2px",marginBottom:"8px"}}>{last+"°C"}</div><div style={{fontSize:"14px",color:T.tx0,fontWeight:"600",lineHeight:"1.5"}}>{lm}</div></div>}
+      <div style={{...s.card,marginBottom:"16px"}}>
+        <div style={s.h2}>Log Temperature</div>
+        <div style={{display:"flex",gap:"10px"}}>
+          <input style={{...s.inp,flex:1}} type="number" placeholder="e.g. 37.4" step="0.1" min="34" max="43" value={tempV} onChange={e=>setTempV(e.target.value)} onKeyDown={e=>e.key==="Enter"&&logTemp()}/>
+          <button style={{...s.btnSm(T.ac),flexShrink:0,padding:"13px 20px"}} onClick={logTemp}>Log</button>
+        </div>
+        <p style={{...s.sm,marginTop:"8px"}}>Push notification fires automatically when temperature is 37.5°C or above.</p>
+      </div>
+      {recent.length>1&&<div style={{...s.card,marginBottom:"16px"}}><div style={s.h2}>📈 Recent Trend</div><div style={{display:"flex",alignItems:"flex-end",gap:"6px",height:"60px"}}>{recent.map((r,i)=>{const h=Math.round(((r.v-36)/4)*60);const col=r.v>=38?T.red:r.v>=37.5?T.orange:T.green;return(<div key={i} style={{flex:1,display:"flex",flexDirection:"column",alignItems:"center",gap:"4px"}}><div style={{width:"100%",height:Math.max(4,h)+"px",background:col,borderRadius:"4px 4px 0 0"}}/><div style={{fontSize:"9px",color:T.tx2}}>{r.v}</div></div>);})}</div></div>}
+      <div style={s.aCard}>
+        <div style={{...s.h2,color:T.amber}}>🚨 Fever Action Plan</div>
+        {[{t:"37.5°C+",a:"Consult your cardiologist. Consider plain Panadol as directed.",c:T.amber},{t:"38.0°C+",a:"Contact your cardiologist or GP immediately.",c:T.orange},{t:"39.0°C+",a:"Go to Emergency NOW. Say: I have Brugada Syndrome Type A.",c:T.red},{t:"Any fever",a:"NEVER use Flutab, Benadryl, or any cold/flu combination tablets.",c:"#9333ea"}].map((item,i)=>(
+          <div key={i} style={{display:"flex",gap:"12px",marginBottom:"10px",alignItems:"flex-start"}}><span style={s.badge(item.c)}>{item.t}</span><span style={{fontSize:"13px",color:"#fef3c7",lineHeight:"1.6"}}>{item.a}</span></div>
+        ))}
+        <p style={s.ref}>StatPearls NCBI 2025; ESC 2022; Inciteful Med 2026. Thresholds are general guidance — follow your cardiologist's individual instructions.</p>
+      </div>
+      <div style={s.gCard}><div style={{...s.h2,color:T.green}}>✅ Safe Fever Medicine</div><div style={{fontWeight:"700",color:"#86efac",fontSize:"15px",marginBottom:"6px"}}>Plain Paracetamol — Panadol / Panamax only</div><p style={{...s.body,color:T.red,fontWeight:"700",fontSize:"13px"}}>NOT Flutab. NOT Panadol Cold and Flu. Plain Paracetamol ONLY.</p></div>
+      {temps.length>0&&<div style={s.card}><div style={s.h2}>📊 History</div>{temps.slice(0,20).map((entry,i)=>{const col=entry.v>=38?T.red:entry.v>=37.5?T.orange:T.green;return(<div key={i} style={{display:"flex",justifyContent:"space-between",alignItems:"center",padding:"10px 0",borderBottom:"1px solid "+T.bd0}}><div style={{display:"flex",alignItems:"center",gap:"10px"}}><div style={{width:"6px",height:"6px",borderRadius:"50%",background:col}}/><span style={{color:col,fontWeight:"800",fontSize:"20px",fontFamily:"'DM Mono',monospace"}}>{entry.v+"°C"}</span></div><span style={s.sm}>{new Date(entry.t).toLocaleString()}</span></div>);})}</div>}
+    </div>
+  );
+}
+
+// DAY PAGE
+const DAILY=[
+  {icon:"🌙",title:"Before Dawn — Fajr",time:"~5am",steps:[{t:"Fajr prayer — begin your day with Allah",sp:true},{t:"Check your temperature — every single morning without fail",urg:true},{t:"If 37.5C or above, consult cardiologist. Consider plain Panadol as directed.",urg:true,r:"StatPearls 2025; ESC 2022"},{t:"Drink 1-2 glasses of water on waking",r:"ESC 2022"}]},
+  {icon:"🌅",title:"Morning",time:"6am – 12pm",steps:[{t:"Light breakfast — avoid heavy, high-fat meals",r:"Myacare 2025"},{t:"Max 1 cup of coffee — excess caffeine may affect sodium channels",r:"Myacare 2025"},{t:"CHECK ANY MEDICINE in Brugada Guardian BEFORE taking it",urg:true,r:"BrugadaDrugs.org"},{t:"Light walking only — no competitive sport or intense exercise",r:"StatPearls 2025"},{t:"Stay cool — heat and dehydration increase arrhythmia risk",urg:true},{t:"Take your emergency card with you whenever you leave home",urg:true}]},
+  {icon:"☀️",title:"Midday — Dhuhr",time:"12pm – 3pm",steps:[{t:"Dhuhr prayer",sp:true},{t:"Moderate lunch — avoid very large meals",r:"ESC 2022"},{t:"2-3 more glasses of water"},{t:"Avoid hot environments, saunas, and prolonged sun exposure",urg:true}]},
+  {icon:"🌤",title:"Afternoon — Asr",time:"3pm – 6pm",steps:[{t:"Asr prayer",sp:true},{t:"Cool down SLOWLY after any exercise — rapid heart rate changes are dangerous",urg:true,r:"Inciteful Med 2026"},{t:"Rehydrate after any physical activity"},{t:"Note any palpitations, dizziness, or chest tightness",urg:true}]},
+  {icon:"🌇",title:"Evening — Maghrib",time:"6pm – 9pm",steps:[{t:"Maghrib prayer at sunset",sp:true},{t:"Light to moderate dinner — avoid eating very late"},{t:"ZERO ALCOHOL — even small amounts are a documented Brugada trigger",urg:true,r:"BrugadaDrugs.org"},{t:"No cannabis, cocaine, or recreational drugs — all on Red list",urg:true},{t:"Check temperature if you feel warm or shivery",urg:true}]},
+  {icon:"⭐",title:"Night — Isha and Sleep",time:"9pm onwards",steps:[{t:"Isha prayer — end your day in peace",sp:true},{t:"Recite Ayat al-Kursi and the three Quls before sleeping",sp:true},{t:"Log symptoms in your diary"},{t:"7-8 hours sleep — sleep deprivation stresses the heart",r:"StatPearls 2025"},{t:"Keep bedroom cool — fever can develop during sleep",urg:true}]},
+];
+function DayPage(){
+  return(
+    <div>
+      <div style={s.h1}>📋 Daily Guide</div>
+      <p style={s.body}>Evidence-based routine for Brugada Syndrome management.</p>
+      {DAILY.map((period,i)=>(
+        <div key={i} style={s.card}>
+          <div style={{display:"flex",alignItems:"center",gap:"12px",marginBottom:"14px"}}>
+            <div style={{width:"44px",height:"44px",borderRadius:"14px",background:T.bg1,display:"flex",alignItems:"center",justifyContent:"center",fontSize:"22px",flexShrink:0}}>{period.icon}</div>
+            <div><div style={s.h2}>{period.title}</div><span style={s.badge(T.bd1)}>{period.time}</span></div>
+          </div>
+          {period.steps.map((step,j)=>(
+            <div key={j} style={{display:"flex",gap:"10px",marginBottom:"8px",alignItems:"flex-start",padding:"10px 12px",background:step.urg?T.orangeBg:step.sp?T.blueBg:"transparent",borderRadius:"12px",border:step.urg?"1px solid "+T.orangeBd:step.sp?"1px solid "+T.blueBd:"none"}}>
+              <span style={{fontSize:"14px",marginTop:"1px",flexShrink:0}}>{step.urg?"⚠️":step.sp?"🌿":"·"}</span>
+              <div><span style={{fontSize:"13px",color:step.urg?"#fed7aa":step.sp?"#93c5fd":T.tx1,lineHeight:"1.6"}}>{step.t}</span>{step.r&&<div style={s.ref}>{"Ref: "+step.r}</div>}</div>
+            </div>
+          ))}
+        </div>
+      ))}
+    </div>
+  );
+}
+
+// SOS PAGE
+function SOSPage({sos,setSos,saveSOS,sosSaved}){
+  return(
+    <div>
+      <div style={s.h1}>🆘 Emergency Card</div>
+      <p style={s.body}>Show this to ANY doctor, paramedic, dentist or surgeon before any treatment.</p>
+      <div style={{background:"linear-gradient(145deg,#1a0000,#0d0015)",border:"2px solid "+T.redBd,borderRadius:"22px",padding:"22px",marginBottom:"18px"}}>
+        <div style={{display:"flex",alignItems:"center",gap:"12px",marginBottom:"18px"}}><div style={{width:"50px",height:"50px",borderRadius:"14px",background:"#dc2626",display:"flex",alignItems:"center",justifyContent:"center",fontSize:"26px",flexShrink:0}}>🚨</div><div><div style={{fontSize:"20px",fontWeight:"800",color:T.red}}>MEDICAL ALERT</div><div style={{fontSize:"11px",color:"#fca5a5",letterSpacing:"1.5px",fontWeight:"700"}}>BRUGADA SYNDROME TYPE A</div></div></div>
+        <div style={{background:"rgba(220,38,38,0.08)",border:"1px solid rgba(220,38,38,0.2)",borderRadius:"14px",padding:"14px",marginBottom:"10px"}}><p style={{color:"#fca5a5",fontSize:"13px",fontWeight:"700",marginBottom:"8px"}}>⛔ DO NOT ADMINISTER:</p><p style={{color:"#fca5a5",fontSize:"12px",lineHeight:"2"}}>{"Flecainide · Procainamide · Propafenone · Ajmaline\nAmitriptyline · Lithium · Clomipramine · Desipramine\nNortriptyline · Oxcarbazepine · Propofol · Bupivacaine"}</p></div>
+        <div style={{background:"rgba(249,115,22,0.08)",border:"1px solid rgba(249,115,22,0.2)",borderRadius:"14px",padding:"14px",marginBottom:"10px"}}><p style={{color:"#fdba74",fontSize:"13px",fontWeight:"700",marginBottom:"8px"}}>⚠️ PREFERABLY AVOID:</p><p style={{color:"#fdba74",fontSize:"12px",lineHeight:"2"}}>{"Tramadol · Ketamine · Lidocaine · Fluoxetine · Paroxetine\nDiphenhydramine (Benadryl / Flutab) · Verapamil · Metoclopramide"}</p></div>
+        <div style={{background:"rgba(34,197,94,0.08)",border:"1px solid rgba(34,197,94,0.2)",borderRadius:"14px",padding:"12px",marginBottom:"10px"}}><p style={{color:"#86efac",fontSize:"13px",fontWeight:"700",marginBottom:"4px"}}>✅ FEVER: Plain Paracetamol (Panadol) only</p><p style={{color:"#4ade80",fontSize:"12px"}}>Treat fever aggressively. Fever is a primary arrhythmia trigger.</p></div>
+        <div style={{background:"rgba(59,130,246,0.08)",border:"1px solid rgba(59,130,246,0.2)",borderRadius:"14px",padding:"12px"}}><p style={{color:"#93c5fd",fontSize:"13px",fontWeight:"700",marginBottom:"4px"}}>📋 Full list: www.brugadadrugs.org</p>{sos.phone&&<p style={{color:"#93c5fd",fontSize:"12px",marginBottom:0}}>{"Emergency: "+sos.name+" ("+sos.rel+") — "+sos.phone}</p>}</div>
+      </div>
+      <div style={s.rCard}><div style={{...s.h2,color:T.red}}>🇦🇺 Emergency Numbers</div><div style={{display:"grid",gridTemplateColumns:"1fr 1fr",gap:"10px",marginTop:"12px"}}><a href="tel:000" style={{textDecoration:"none"}}><div style={{background:"rgba(220,38,38,0.15)",borderRadius:"14px",padding:"16px",textAlign:"center",border:"1px solid "+T.redBd}}><div style={{fontSize:"26px",fontWeight:"800",color:T.red,fontFamily:"'DM Mono',monospace"}}>000</div><div style={{fontSize:"12px",color:"#fca5a5",fontWeight:"600",marginTop:"4px"}}>Ambulance</div></div></a><a href="tel:18002022222" style={{textDecoration:"none"}}><div style={{background:"rgba(249,115,22,0.1)",borderRadius:"14px",padding:"16px",textAlign:"center",border:"1px solid "+T.orangeBd}}><div style={{fontSize:"15px",fontWeight:"800",color:T.orange,fontFamily:"'DM Mono',monospace"}}>1800 022 222</div><div style={{fontSize:"12px",color:"#fdba74",fontWeight:"600",marginTop:"4px"}}>NSW Health Line</div></div></a></div></div>
+      <div style={s.card}><div style={s.h2}>📞 Emergency Contact</div><div style={{display:"flex",flexDirection:"column",gap:"10px"}}><input style={s.inp} placeholder="Full Name" value={sos.name} onChange={e=>setSos(p=>({...p,name:e.target.value}))}/><input style={s.inp} placeholder="Relationship (e.g. Wife, Son)" value={sos.rel} onChange={e=>setSos(p=>({...p,rel:e.target.value}))}/><input style={s.inp} type="tel" placeholder="Phone Number" value={sos.phone} onChange={e=>setSos(p=>({...p,phone:e.target.value}))}/><button style={s.btn(sosSaved?T.green:T.ac)} onClick={saveSOS}>{sosSaved?"✅ Saved!":"Save Contact"}</button>{sos.phone&&<a href={"tel:"+sos.phone} style={{textDecoration:"none"}}><button style={s.btn("#dc2626")}>{"📞 CALL "+sos.name+" NOW"}</button></a>}</div></div>
+    </div>
+  );
+}
+
+// DIARY PAGE
+const SYMS=["Palpitations","Dizziness","Chest tightness","Shortness of breath","Near-fainting","Racing heart","Irregular beat","Extreme fatigue","Numbness","Headache","Sweating","Nausea"];
+function DiaryPage({diary,dNote,setDNote,dSyms,setDSyms,logDiary}){
+  const tog=s=>setDSyms(p=>p.includes(s)?p.filter(x=>x!==s):[...p,s]);
+  return(
+    <div>
+      <div style={s.h1}>📝 Symptom Diary</div>
+      <p style={s.body}>Log daily. Patterns help your cardiologist make better decisions for your care.</p>
+      <div style={s.card}>
+        <div style={s.h2}>Today's Entry</div>
+        <div style={{display:"flex",flexWrap:"wrap",gap:"8px",marginBottom:"14px"}}>{SYMS.map(sym=><button key={sym} onClick={()=>tog(sym)} style={{background:dSyms.includes(sym)?T.ac+"33":T.bg1,border:"1px solid "+(dSyms.includes(sym)?T.acL:T.bd0),borderRadius:"20px",padding:"7px 13px",fontSize:"12px",color:dSyms.includes(sym)?T.acL:T.tx2,cursor:"pointer",fontWeight:"600"}}>{sym}</button>)}</div>
+        <textarea style={s.ta} placeholder="Notes — triggers today, meals, exercise, stress, new medications, how you felt overall..." value={dNote} onChange={e=>setDNote(e.target.value)}/>
+        <button style={{...s.btn(T.ac),marginTop:"12px"}} onClick={logDiary}>Save Entry</button>
+      </div>
+      {diary.length>0&&<div><div style={{...s.h2,marginBottom:"12px"}}>{"📅 Past Entries ("+diary.length+")"}</div>{diary.map((entry,i)=><div key={i} style={{...s.card,borderLeft:"3px solid "+T.ac}}><div style={{...s.sm,marginBottom:"6px"}}>{new Date(entry.t).toLocaleString()}</div><div style={{fontSize:"13px",color:T.tx1,lineHeight:"1.7",whiteSpace:"pre-wrap"}}>{entry.text}</div></div>)}</div>}
+    </div>
+  );
+}
+
+// FAITH PAGE
+const PR=[{name:"Fajr",ar:"الفجر",time:"Before sunrise",icon:"🌙",c:"#818cf8"},{name:"Dhuhr",ar:"الظهر",time:"After midday",icon:"☀️",c:"#f59e0b"},{name:"Asr",ar:"العصر",time:"Mid-afternoon",icon:"🌤",c:"#fb923c"},{name:"Maghrib",ar:"المغرب",time:"After sunset",icon:"🌇",c:"#e879f9"},{name:"Isha",ar:"العشاء",time:"After dark",icon:"⭐",c:"#67e8f9"}];
+const DK=[{ar:"سُبْحَانَ اللهِ",tr:"SubhanAllah",en:"Glory be to Allah",ct:"33x"},{ar:"الْحَمْدُ لِلَّهِ",tr:"Alhamdulillah",en:"All praise is for Allah",ct:"33x"},{ar:"اللهُ أَكْبَرُ",tr:"Allahu Akbar",en:"Allah is the Greatest",ct:"33x"},{ar:"يَا حَيُّ يَا قَيُّومُ بِرَحْمَتِكَ أَسْتَغِيثُ",tr:"Ya Hayyu Ya Qayyum",en:"O Living, O Self-Sustaining — I seek help through Your mercy",ct:"Anytime"},{ar:"حَسْبِيَ اللَّهُ لَا إِلَهَ إِلَّا هُوَ عَلَيْهِ تَوَكَّلْتُ",tr:"Hasbiyallahu la ilaha illa huwa",en:"Allah is sufficient for me. In Him I put my trust.",ct:"7x daily"}];
+function FaithPage(){
+  return(
+    <div>
+      <div style={s.h1}>🕌 Faith & Peace</div>
+      <p style={s.body}>Your connection to Allah is also medicine. Stress raises arrhythmia risk — prayer and dhikr calm the nervous system.</p>
+      <div style={s.bCard}><div style={{...s.h2,color:T.acL}}>🩺 The Medical Connection</div><p style={{...s.body,color:"#93c5fd"}}>Prayer and mindful dhikr activate the parasympathetic nervous system, lowering cortisol, blood pressure, and heart rate. Psychological stress is an established trigger for ventricular arrhythmias in Brugada syndrome.</p><p style={s.ref}>StatPearls 2025; Cardiac psychology literature</p></div>
+      <div style={s.card}><div style={{...s.h2,color:"#f59e0b"}}>🌙 5 Daily Prayers</div>{PR.map(pr=><div key={pr.name} style={{display:"flex",gap:"14px",alignItems:"center",padding:"13px 0",borderBottom:"1px solid "+T.bd0}}><div style={{width:"40px",height:"40px",borderRadius:"12px",background:pr.c+"22",display:"flex",alignItems:"center",justifyContent:"center",fontSize:"20px",flexShrink:0}}>{pr.icon}</div><div style={{flex:1}}><div style={{display:"flex",gap:"10px",alignItems:"baseline",flexWrap:"wrap"}}><span style={{fontWeight:"700",color:T.tx0,fontSize:"15px"}}>{pr.name}</span><span style={{fontFamily:"Georgia,serif",color:pr.c,fontSize:"15px"}}>{pr.ar}</span></div><div style={s.sm}>{pr.time}</div></div></div>)}</div>
+      <div style={s.card}><div style={{...s.h2,color:"#a5b4fc"}}>📿 Dhikr After Every Prayer</div>{DK.map((d,i)=><div key={i} style={{background:T.bg1,borderRadius:"14px",padding:"16px",marginBottom:"10px"}}><div style={{fontFamily:"Georgia,serif",fontSize:"22px",color:"#f59e0b",textAlign:"right",lineHeight:"2.2",marginBottom:"8px"}}>{d.ar}</div><div style={{fontSize:"13px",color:"#a5b4fc",fontStyle:"italic",marginBottom:"4px"}}>{d.tr}</div><div style={{fontSize:"13px",color:T.tx1,marginBottom:"8px"}}>{d.en}</div><span style={s.badge("#6366f1")}>{d.ct}</span></div>)}</div>
+      <div style={{...s.card,background:T.bg1}}><div style={{...s.h2,color:"#67e8f9"}}>📖 From the Quran</div>{[{ar:"وَإِذَا مَرِضْتُ فَهُوَ يَشْفِينِ",en:"And when I am ill, it is He who cures me.",src:"Quran 26:80"},{ar:"وَنُنَزِّلُ مِنَ الْقُرْآنِ مَا هُوَ شِفَاءٌ وَرَحْمَةٌ لِّلْمُؤْمِنِينَ",en:"We send down of the Quran that which is healing and mercy for the believers.",src:"Quran 17:82"},{ar:"أَلَا بِذِكْرِ اللَّهِ تَطْمَئِنُّ الْقُلُوبُ",en:"Verily, in the remembrance of Allah do hearts find peace.",src:"Quran 13:28"}].map((v,i)=><div key={i} style={{marginBottom:"18px",paddingBottom:"18px",borderBottom:i<2?"1px solid "+T.bd0:"none"}}><div style={{fontFamily:"Georgia,serif",fontSize:"20px",color:"#f59e0b",textAlign:"right",lineHeight:"2.2",marginBottom:"8px"}}>{v.ar}</div><div style={{fontSize:"13px",color:"#93c5fd",fontStyle:"italic",marginBottom:"4px"}}>{v.en}</div><div style={s.sm}>{v.src}</div></div>)}</div>
+      <div style={s.aCard}><div style={{...s.h2,color:T.amber}}>💛 A Word for Your Heart</div><p style={{...s.body,color:"#fef3c7"}}>You survived 3 days in intensive care. You were given knowledge, time, and the tools to protect yourself. That is a mercy from Allah. With proper management, people with Brugada Syndrome live full, long lives.</p><p style={{...s.body,color:"#fcd34d",fontFamily:"Georgia,serif",fontSize:"18px",textAlign:"center",lineHeight:"2.5"}}>حَسْبِيَ اللَّهُ لَا إِلَهَ إِلَّا هُوَ عَلَيْهِ تَوَكَّلْتُ</p><p style={{...s.sm,textAlign:"center",color:"#a16207"}}>Allah is sufficient for me. In Him I put my trust.</p></div>
+    </div>
+  );
+}
+
+// NOTIF PAGE
+function NotifPage({notifP,enableN,enabledN,toggleN}){
+  const cats=[{label:"🕌 Prayer Times",ids:["fajr","dhuhr","asr","maghrib","isha"]},{label:"🌡️ Temperature Checks",ids:["temp_am","temp_pm","temp_night"]},{label:"💧 Hydration",ids:["water1","water2","water3","water4"]},{label:"💊 Medicine Safety",ids:["drug_check"]},{label:"⚠️ Safety",ids:["cooldown"]},{label:"📝 Diary",ids:["diary"]}];
+  return(
+    <div>
+      <div style={s.h1}>🔔 Notifications</div>
+      <p style={s.body}>Stay protected with daily reminders for prayers, temperature, hydration and medicine safety.</p>
+      {notifP!=="granted"?(
+        <div style={s.aCard}>
+          <div style={{fontSize:"48px",textAlign:"center",marginBottom:"14px"}}>🔕</div>
+          <div style={{...s.h2,color:T.amber,textAlign:"center"}}>Notifications are Off</div>
+          <p style={{...s.body,textAlign:"center",marginBottom:"16px"}}>Tap below to enable. A permission popup will appear — tap Allow.</p>
+          <button style={s.btn(T.amber)} onClick={enableN}>🔔 Enable All Notifications</button>
+          {notifP==="denied"&&<p style={{...s.sm,color:T.orange,textAlign:"center",marginTop:"12px"}}>Blocked. Go to Settings, then this site, then Notifications, then Allow.</p>}
+        </div>
+      ):(
+        <div>
+          <div style={s.gCard}><div style={{...s.h2,color:T.green}}>{"✅ "+enabledN.length+" Notifications Active"}</div><p style={{...s.body,color:"#86efac"}}>{"Receiving "+enabledN.length+" of "+SCHEDS.length+" daily reminders."}</p><p style={s.sm}>Fever alerts fire instantly at 37.5°C. These cannot be disabled.</p></div>
+          {cats.map(cat=>(
+            <div key={cat.label} style={s.card}>
+              <div style={{...s.h2,marginBottom:"14px"}}>{cat.label}</div>
+              {cat.ids.map(id=>{
+                const sc=SCHEDS.find(x=>x.id===id);if(!sc)return null;
+                const on=enabledN.includes(id);
+                return(<div key={id} style={{display:"flex",justifyContent:"space-between",alignItems:"center",padding:"12px 0",borderBottom:"1px solid "+T.bd0,gap:"12px"}}>
+                  <div style={{flex:1}}><div style={{fontSize:"13px",color:T.tx0,fontWeight:"600"}}>{sc.icon+" "+sc.label}</div><div style={{...s.sm,marginTop:"2px"}}>{String(sc.hr).padStart(2,"0")+":"+String(sc.mn).padStart(2,"0")+" daily"}</div></div>
+                  <button onClick={()=>toggleN(id)} style={{background:on?T.greenBg:T.redBg,border:"2px solid "+(on?T.greenBd:T.redBd),borderRadius:"22px",padding:"7px 18px",color:on?T.green:T.red,fontWeight:"700",fontSize:"12px",cursor:"pointer",flexShrink:0}}>{on?"ON":"OFF"}</button>
+                </div>);
+              })}
+            </div>
+          ))}
+          <div style={s.rCard}><div style={{...s.h2,color:T.red}}>🚨 Fever Alerts — Always On</div><p style={{...s.body,color:"#fca5a5"}}>Every time you log 37.5°C or above an urgent notification fires immediately. Cannot be disabled.</p></div>
+        </div>
+      )}
+    </div>
+  );
+}
+
+ReactDOM.render(React.createElement(App), document.getElementById("root"));
+</script>
+</body>
+</html>
